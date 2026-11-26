@@ -1,62 +1,72 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../theme.dart';
-import '../state.dart';
-import '../widgets.dart';
 
-class _Dest {
-  final String name;
-  final IconData icon;
-  final Color color;
-  final String sub;
-  const _Dest(this.name, this.icon, this.color, this.sub);
-}
+import '../../data/repositories/wallet_repository.dart';
+import '../../domain/models/voucher.dart';
+import '../../domain/models/withdrawal.dart';
+import '../core/format.dart';
+import '../core/icon_map.dart';
+import '../core/theme.dart';
+import '../core/widgets.dart';
+import 'wallet_view_model.dart';
 
-const _dests = <_Dest>[
-  _Dest('GoPay', Icons.account_balance_wallet, Color(0xFF00AA5B), '0812-****-8890'),
-  _Dest('OVO', Icons.wallet, Color(0xFF6A1B9A), '0812-9844-3211'),
-  _Dest('DANA', Icons.credit_card, Color(0xFF1565C0), '0812-****-8890'),
-  _Dest('ShopeePay', Icons.shopping_bag_outlined, Color(0xFFEE4D2D), '0812-****-8890'),
-  _Dest('LinkAja', Icons.link, Color(0xFFD32F2F), 'Hubungkan akun'),
-  _Dest('Transfer Bank', Icons.account_balance_outlined, AppColors.deep, 'BCA, Mandiri, BRI'),
-];
+/// Tab 3: Saldo. Tarik saldo ke e-wallet atau tukar poin jadi voucher.
+class WalletScreen extends StatefulWidget {
+  const WalletScreen({super.key, required this.viewModel});
 
-class WalletPage extends StatefulWidget {
-  const WalletPage({super.key});
+  final WalletViewModel viewModel;
 
   @override
-  State<WalletPage> createState() => _WalletPageState();
+  State<WalletScreen> createState() => _WalletScreenState();
 }
 
-class _WalletPageState extends State<WalletPage> {
-  static const nominals = [25000, 50000, 100000];
-  int nominalIdx = 1; // 3 = Semua
-  int destIdx = 0;
+class _WalletScreenState extends State<WalletScreen> {
+  WalletViewModel get vm => widget.viewModel;
 
-  int get amount => nominalIdx == 3
-      ? appState.balance
-      : nominals[nominalIdx];
+  @override
+  void initState() {
+    super.initState();
+    vm.load();
+  }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([appState, walletTab]),
+      listenable: vm,
       builder: (context, _) {
         return ListView(
           padding: const EdgeInsets.only(bottom: 32),
           children: [
-            const ReCoinTopBar(subtitle: 'Dompet Dan Poin'),
-            _header(),
-            _tabs(),
-            if (walletTab.value == 0) ..._ewallet(context) else ..._voucher(context),
+            const ReCoinTopBar(),
+            const PageTitle(
+              pill: 'Saldo & Poin Hijau',
+              title: 'Saldo Kamu',
+              subtitle:
+                  'Tarik saldo ke e-wallet atau tukar poin hijau jadi voucher belanja.',
+            ),
+            StateView(
+              isLoading: vm.isLoading,
+              error: vm.error,
+              onRetry: vm.load,
+              child: Column(children: [
+                _header(),
+                _tabs(),
+                if (vm.tabIndex == 0)
+                  ..._ewalletTab()
+                else
+                  ..._voucherTab(),
+              ]),
+            ),
           ],
         );
       },
     );
   }
 
+  // ===== Header saldo & poin =====
   Widget _header() {
     return Container(
+      width: double.infinity,
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -72,72 +82,62 @@ class _WalletPageState extends State<WalletPage> {
               offset: const Offset(0, 10)),
         ],
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Text('SALDO & POIN HIJAU',
-              style: ts(12, w: FontWeight.w700, c: AppColors.mintSoft)),
-          const Spacer(),
-          Pill('Terverifikasi',
-              bg: Colors.white.withOpacity(.14),
-              fg: AppColors.mint,
-              icon: Icons.verified_outlined),
-        ]),
-        const SizedBox(height: 14),
-        Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Saldo Tunai Digital',
-                  style: ts(12, c: AppColors.mintSoft)),
-              const SizedBox(height: 2),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(fmtRp(appState.balance),
-                    style: ts(26, w: FontWeight.w800, c: Colors.white)),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Saldo Tunai Digital',
+                style: ts(12, c: AppColors.mintSoft)),
+            const SizedBox(height: 2),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(fmtRp(vm.balance),
+                  style: ts(26, w: FontWeight.w800, c: Colors.white)),
+            ),
+            const SizedBox(height: 4),
+            Row(children: [
+              const Icon(Icons.bolt, size: 14, color: AppColors.mint),
+              const SizedBox(width: 2),
+              Text('Bebas biaya admin',
+                  style: ts(11, w: FontWeight.w600, c: AppColors.mint)),
+            ]),
+          ]),
+        ),
+        const SizedBox(width: 12),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+              color: Colors.white.withOpacity(.1),
+              borderRadius: BorderRadius.circular(12)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Poin Hijau', style: ts(11, c: AppColors.mintSoft)),
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(fmtNum(vm.points),
+                  style: ts(22, w: FontWeight.w800, c: Colors.white)),
+              const SizedBox(width: 4),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Text('Poin', style: ts(12, c: AppColors.mintSoft)),
               ),
-              const SizedBox(height: 4),
-              Row(children: [
-                const Icon(Icons.bolt, size: 14, color: AppColors.mint),
-                const SizedBox(width: 2),
-                Text('Bebas biaya admin',
-                    style: ts(11, w: FontWeight.w600, c: AppColors.mint)),
-              ]),
             ]),
-          ),
-          const SizedBox(width: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-                color: Colors.white.withOpacity(.1),
-                borderRadius: BorderRadius.circular(12)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Poin Belanja', style: ts(11, c: AppColors.mintSoft)),
-              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Text(fmtNum(appState.points),
-                    style: ts(22, w: FontWeight.w800, c: Colors.white)),
-                const SizedBox(width: 4),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 3),
-                  child: Text('Poin', style: ts(12, c: AppColors.mintSoft)),
-                ),
-              ]),
-              Row(children: [
-                const Icon(Icons.eco_outlined, size: 12, color: AppColors.mintSoft),
-                const SizedBox(width: 4),
-                Text('+120 mgg ini', style: ts(11, c: AppColors.mintSoft)),
-              ]),
+            Row(children: [
+              const Icon(Icons.eco_outlined,
+                  size: 12, color: AppColors.mintSoft),
+              const SizedBox(width: 4),
+              Text('Tukar jadi voucher',
+                  style: ts(11, c: AppColors.mintSoft)),
             ]),
-          ),
-        ]),
+          ]),
+        ),
       ]),
     );
   }
 
   Widget _tabs() {
     Widget seg(int i, IconData icon, String label) {
-      final sel = walletTab.value == i;
+      final sel = vm.tabIndex == i;
       return Expanded(
         child: GestureDetector(
-          onTap: () => walletTab.value = i,
+          onTap: () => vm.selectTab(i),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
             height: 44,
@@ -173,44 +173,25 @@ class _WalletPageState extends State<WalletPage> {
     );
   }
 
-  // ===== Tab 1: Tarik e-wallet =====
-  List<Widget> _ewallet(BuildContext context) {
+  // ===== Tab 1: Tarik saldo ke e-wallet =====
+  List<Widget> _ewalletTab() {
+    final nominalCount = WalletViewModel.nominals.length + 1;
     return [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
         child: Row(children: [
           Text('Pilih Nominal Penarikan', style: ts(14, w: FontWeight.w700)),
           const Spacer(),
-          Text('Min. Rp 20.000', style: ts(12, c: AppColors.slate)),
+          Text('Min. ${fmtRp(vm.minWithdraw)}',
+              style: ts(12, c: AppColors.slate)),
         ]),
       ),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Row(children: [
-          for (int i = 0; i < 4; i++) ...[
-            Expanded(
-              child: GestureDetector(
-                onTap: () => setState(() => nominalIdx = i),
-                child: Container(
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: nominalIdx == i ? AppColors.mint : Colors.white,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                        color: nominalIdx == i
-                            ? AppColors.secondary
-                            : AppColors.primary.withOpacity(.08)),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                      i == 3 ? 'Semua' : fmtNum(nominals[i]),
-                      style: ts(14,
-                          w: nominalIdx == i ? FontWeight.w700 : FontWeight.w500,
-                          c: nominalIdx == i ? AppColors.deep : AppColors.text)),
-                ),
-              ),
-            ),
-            if (i < 3) const SizedBox(width: 8),
+          for (int i = 0; i < nominalCount; i++) ...[
+            Expanded(child: _nominalChip(i)),
+            if (i < nominalCount - 1) const SizedBox(width: 8),
           ],
         ]),
       ),
@@ -220,44 +201,82 @@ class _WalletPageState extends State<WalletPage> {
           Text('Tujuan Penarikan', style: ts(14, w: FontWeight.w700)),
           const Spacer(),
           const Icon(Icons.bolt, size: 14, color: AppColors.primary),
-          Text('Instan (0 Menit)',
+          Text('Instan',
               style: ts(12, w: FontWeight.w600, c: AppColors.primary)),
         ]),
       ),
-      for (int i = 0; i < _dests.length; i++) _destTile(context, i),
+      for (int i = 0; i < vm.destinations.length; i++) _destinationTile(i),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
         child: PrimaryButton(
-          'Tarik Saldo ${fmtRp(amount)} Sekarang',
+          'Tarik Saldo ${fmtRp(vm.amount)} Sekarang',
           icon: Icons.arrow_downward,
-          onPressed: () => _confirm(context),
+          onPressed: _confirmWithdraw,
         ),
       ),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Text('Dana masuk instan & tanpa potongan ke dompet pilihan Anda.',
+        child: Text('Dana masuk instan & tanpa potongan ke dompet pilihanmu.',
             textAlign: TextAlign.center,
             style: ts(12, c: AppColors.slate)),
       ),
       const SizedBox(height: 20),
-      SectionHeader('Riwayat Penarikan Terbaru',
-          action: 'Lihat Semua',
-          onAction: () => _allHistory(context)),
-      for (final w in appState.withdrawals.take(3)) _withdrawTile(w),
+      SectionHeader(
+        'Riwayat Penarikan',
+        trailing: vm.withdrawals.length > 3
+            ? TextButton(
+                onPressed: _showAllWithdrawals,
+                child: Text('Lihat Semua',
+                    style: ts(12, w: FontWeight.w700, c: AppColors.primary)),
+              )
+            : null,
+      ),
+      if (vm.withdrawals.isEmpty)
+        AppCard(
+          color: AppColors.surfaceLow,
+          child: Center(
+              child: Text('Belum ada penarikan.',
+                  style: ts(13, c: AppColors.slate))),
+        )
+      else
+        for (final w in vm.withdrawals.take(3)) _withdrawalTile(w),
     ];
   }
 
-  Widget _destTile(BuildContext context, int i) {
-    final d = _dests[i];
-    final sel = destIdx == i;
-    final isLink = d.name == 'LinkAja';
-    final sub = isLink && appState.linkAjaLinked ? '0812-****-8890' : d.sub;
+  Widget _nominalChip(int i) {
+    final selected = vm.nominalIndex == i;
+    final isAll = i == WalletViewModel.nominals.length;
+    return GestureDetector(
+      onTap: () => vm.selectNominal(i),
+      child: Container(
+        height: 48,
+        decoration: BoxDecoration(
+          color: selected ? AppColors.mint : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+              color: selected
+                  ? AppColors.secondary
+                  : AppColors.primary.withOpacity(.08)),
+        ),
+        alignment: Alignment.center,
+        child: Text(isAll ? 'Semua' : fmtNum(WalletViewModel.nominals[i]),
+            style: ts(14,
+                w: selected ? FontWeight.w700 : FontWeight.w500,
+                c: selected ? AppColors.deep : AppColors.text)),
+      ),
+    );
+  }
+
+  Widget _destinationTile(int i) {
+    final d = vm.destinations[i];
+    final selected = vm.destinationIndex == i;
+    final linked = vm.isLinked(d);
     return GestureDetector(
       onTap: () {
-        if (isLink && !appState.linkAjaLinked) {
-          _linkDialog(context);
+        if (linked) {
+          vm.selectDestination(i);
         } else {
-          setState(() => destIdx = i);
+          _showLinkDialog(d);
         }
       },
       child: Container(
@@ -265,42 +284,47 @@ class _WalletPageState extends State<WalletPage> {
         padding: const EdgeInsets.all(12),
         decoration: cardDeco(radius: 14).copyWith(
           border: Border.all(
-              color: sel ? AppColors.primary : AppColors.primary.withOpacity(.08),
-              width: sel ? 2 : 1),
-          color: sel ? AppColors.mintTint.withOpacity(.5) : Colors.white,
+              color: selected
+                  ? AppColors.primary
+                  : AppColors.primary.withOpacity(.08),
+              width: selected ? 2 : 1),
+          color: selected ? AppColors.mintTint.withOpacity(.5) : Colors.white,
         ),
         child: Row(children: [
           Container(
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-                color: d.color.withOpacity(.12),
+                color: Color(d.color).withOpacity(.12),
                 borderRadius: BorderRadius.circular(12)),
-            child: Icon(d.icon, color: d.color),
+            child: Icon(iconFor(d.icon), color: Color(d.color)),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 Text(d.name, style: ts(15, w: FontWeight.w700)),
-                if (i == 0) ...[
+                if (d.requiresLink && linked) ...[
                   const SizedBox(width: 6),
                   Pill('Tersambung', bg: AppColors.mint, fg: AppColors.deep),
                 ],
               ]),
-              Text(sub, style: ts(12, c: AppColors.slate)),
+              Text(
+                  d.requiresLink && linked ? '0812-****-8890' : d.account,
+                  style: ts(12, c: AppColors.slate)),
             ]),
           ),
-          Pill('Gratis', bg: AppColors.surfaceLow, fg: AppColors.slate),
+          slatePill('Gratis'),
           const SizedBox(width: 10),
-          Icon(sel ? Icons.check_circle : Icons.circle_outlined,
-              color: sel ? AppColors.primary : AppColors.slate.withOpacity(.4)),
+          Icon(selected ? Icons.check_circle : Icons.circle_outlined,
+              color:
+                  selected ? AppColors.primary : AppColors.slate.withOpacity(.4)),
         ]),
       ),
     );
   }
 
-  Widget _withdrawTile(Withdrawal w) {
+  Widget _withdrawalTile(Withdrawal w) {
     return AppCard(
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
       padding: const EdgeInsets.all(12),
@@ -318,25 +342,23 @@ class _WalletPageState extends State<WalletPage> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Flexible(
-                  child: Text('Tarik ${fmtRp(w.amount)} ke ${w.dest}',
-                      overflow: TextOverflow.ellipsis,
-                      style: ts(13, w: FontWeight.w600))),
+                child: Text('Tarik ke ${w.destination}',
+                    overflow: TextOverflow.ellipsis,
+                    style: ts(13, w: FontWeight.w600)),
+              ),
               const SizedBox(width: 6),
               mintPill('Berhasil'),
             ]),
-            Text('${fmtDate(w.date)}, ${fmtTime(w.date)} • ID #${w.id}',
+            Text('${fmtDateTime(w.date)} • #${w.id}',
                 style: ts(11, c: AppColors.slate)),
           ]),
         ),
-        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text('-${fmtRp(w.amount)}', style: ts(13, w: FontWeight.w800)),
-          Text('Admin Rp 0', style: ts(11, c: AppColors.slate)),
-        ]),
+        Text('-${fmtRp(w.amount)}', style: ts(13, w: FontWeight.w800)),
       ]),
     );
   }
 
-  void _allHistory(BuildContext context) {
+  void _showAllWithdrawals() {
     showSheet(
       context,
       SizedBox(
@@ -345,31 +367,29 @@ class _WalletPageState extends State<WalletPage> {
           Text('Semua Riwayat Penarikan', style: ts(18, w: FontWeight.w700)),
           const SizedBox(height: 12),
           Expanded(
-            child: ListView(
-              children: [
-                for (final w in appState.withdrawals)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('Tarik ${fmtRp(w.amount)} ke ${w.dest}',
-                        style: ts(14, w: FontWeight.w600)),
-                    subtitle: Text('${fmtDate(w.date)} • #${w.id}',
-                        style: ts(12, c: AppColors.slate)),
-                    trailing: mintPill('Berhasil'),
-                  ),
-              ],
-            ),
+            child: ListView(children: [
+              for (final w in vm.withdrawals)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('Tarik ${fmtRp(w.amount)} ke ${w.destination}',
+                      style: ts(14, w: FontWeight.w600)),
+                  subtitle: Text('${fmtDateTime(w.date)} • #${w.id}',
+                      style: ts(12, c: AppColors.slate)),
+                  trailing: mintPill('Berhasil'),
+                ),
+            ]),
           ),
         ]),
       ),
     );
   }
 
-  void _linkDialog(BuildContext context) {
-    showDialog(
+  void _showLinkDialog(WithdrawDestination d) {
+    showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Colors.white,
-        title: Text('Hubungkan LinkAja', style: ts(17, w: FontWeight.w700)),
+        title: Text('Hubungkan ${d.name}', style: ts(17, w: FontWeight.w700)),
         content: Text(
             'ReCoin akan mengirim kode verifikasi ke nomor 0812-****-8890. Lanjutkan?',
             style: ts(13, c: AppColors.slate, h: 1.5)),
@@ -380,10 +400,9 @@ class _WalletPageState extends State<WalletPage> {
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
             onPressed: () {
-              appState.linkAja();
+              vm.linkAccount(d);
               Navigator.pop(ctx);
-              setState(() => destIdx = 4);
-              toast(context, 'LinkAja berhasil dihubungkan');
+              toast(context, '${d.name} berhasil dihubungkan');
             },
             child: Text('Hubungkan',
                 style: ts(13, w: FontWeight.w700, c: Colors.white)),
@@ -393,50 +412,62 @@ class _WalletPageState extends State<WalletPage> {
     );
   }
 
-  void _confirm(BuildContext context) {
-    final amt = amount;
-    if (amt < 20000) {
-      toast(context, 'Minimal penarikan Rp 20.000');
+  void _confirmWithdraw() {
+    final d = vm.selectedDestination;
+    final amt = vm.amount;
+    if (d == null) return;
+    if (amt < vm.minWithdraw) {
+      toast(context,
+          vm.messageFor(const WalletException(WalletError.belowMinimum)));
       return;
     }
-    if (amt > appState.balance) {
-      toast(context, 'Saldo tidak cukup. Saldo kamu ${fmtRp(appState.balance)}');
+    if (amt > vm.balance) {
+      toast(context,
+          vm.messageFor(const WalletException(WalletError.insufficientBalance)));
       return;
     }
-    final d = _dests[destIdx];
     showSheet(
       context,
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Konfirmasi Penarikan', style: ts(18, w: FontWeight.w700)),
         const SizedBox(height: 16),
-        _r('Tujuan', d.name),
-        _r('Nomor', d.name == 'LinkAja' ? '0812-****-8890' : d.sub),
-        _r('Nominal', fmtRp(amt)),
-        _r('Biaya admin', 'Rp 0'),
+        _row('Tujuan', d.name),
+        _row('Nomor', d.requiresLink ? '0812-****-8890' : d.account),
+        _row('Nominal', fmtRp(amt)),
+        _row('Biaya admin', 'Rp 0'),
         const Divider(height: 24),
-        _r('Total diterima', fmtRp(amt), bold: true),
+        _row('Total diterima', fmtRp(amt), bold: true),
         const SizedBox(height: 16),
-        PrimaryButton('Konfirmasi & Tarik', icon: Icons.lock_outline,
-            onPressed: () {
-          Navigator.pop(context);
-          appState.withdraw(amt, d.name);
-          setState(() => nominalIdx = 1);
-          _success(context, amt, d.name);
-        }),
+        PrimaryButton('Konfirmasi & Tarik',
+            icon: Icons.lock_outline, onPressed: _doWithdraw),
       ]),
     );
   }
 
-  Widget _r(String l, String r, {bool bold = false}) => Padding(
+  Widget _row(String label, String value, {bool bold = false}) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          Text(l, style: ts(13, c: AppColors.slate)),
-          Text(r, style: ts(bold ? 17 : 13, w: bold ? FontWeight.w800 : FontWeight.w600)),
+          Text(label, style: ts(13, c: AppColors.slate)),
+          Text(value,
+              style: ts(bold ? 17 : 13,
+                  w: bold ? FontWeight.w800 : FontWeight.w600)),
         ]),
       );
 
-  void _success(BuildContext context, int amt, String dest) {
-    showDialog(
+  Future<void> _doWithdraw() async {
+    Navigator.pop(context); // tutup sheet konfirmasi
+    try {
+      final w = await vm.withdraw();
+      if (!mounted) return;
+      _showWithdrawSuccess(w);
+    } on WalletException catch (e) {
+      if (!mounted) return;
+      toast(context, vm.messageFor(e));
+    }
+  }
+
+  void _showWithdrawSuccess(Withdrawal w) {
+    showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Colors.white,
@@ -453,7 +484,7 @@ class _WalletPageState extends State<WalletPage> {
           const SizedBox(height: 12),
           Text('Penarikan Berhasil', style: ts(18, w: FontWeight.w800)),
           const SizedBox(height: 6),
-          Text('${fmtRp(amt)} sudah masuk ke $dest kamu.',
+          Text('${fmtRp(w.amount)} sudah masuk ke ${w.destination} kamu.',
               textAlign: TextAlign.center,
               style: ts(13, c: AppColors.slate, h: 1.4)),
           const SizedBox(height: 16),
@@ -463,45 +494,29 @@ class _WalletPageState extends State<WalletPage> {
     );
   }
 
-  // ===== Tab 2: Voucher =====
-  List<Widget> _voucher(BuildContext context) {
+  // ===== Tab 2: Tukar poin jadi voucher =====
+  List<Widget> _voucherTab() {
     return [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
         child: Row(children: [
           Text('Voucher Tersedia', style: ts(14, w: FontWeight.w700)),
           const Spacer(),
-          Text('Poin kamu: ${fmtNum(appState.points)}',
+          Text('Poin kamu: ${fmtNum(vm.points)}',
               style: ts(12, w: FontWeight.w600, c: AppColors.primary)),
         ]),
       ),
-      for (final v in vouchers) _voucherTile(context, v),
-      if (appState.myVouchers.isNotEmpty) ...[
+      for (final v in vm.vouchers) _voucherTile(v),
+      if (vm.myVouchers.isNotEmpty) ...[
         const SizedBox(height: 8),
         const SectionHeader('Voucher Saya'),
-        for (final mv in appState.myVouchers)
-          AppCard(
-            margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-            padding: const EdgeInsets.all(12),
-            onTap: () => _showCode(context, mv),
-            child: Row(children: [
-              Icon(mv.voucher.icon, color: mv.voucher.color),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(mv.voucher.title, style: ts(13, w: FontWeight.w600)),
-                  Text('Kode: ${mv.code}', style: ts(12, c: AppColors.slate)),
-                ]),
-              ),
-              amberPill('Belum dipakai'),
-            ]),
-          ),
+        for (final mv in vm.myVouchers) _myVoucherTile(mv),
       ],
     ];
   }
 
-  Widget _voucherTile(BuildContext context, Voucher v) {
-    final ok = appState.points >= v.cost;
+  Widget _voucherTile(Voucher v) {
+    final ok = vm.canAfford(v);
     return AppCard(
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
       padding: const EdgeInsets.all(12),
@@ -510,9 +525,9 @@ class _WalletPageState extends State<WalletPage> {
           width: 48,
           height: 48,
           decoration: BoxDecoration(
-              color: v.color.withOpacity(.12),
+              color: Color(v.color).withOpacity(.12),
               borderRadius: BorderRadius.circular(12)),
-          child: Icon(v.icon, color: v.color),
+          child: Icon(iconFor(v.icon), color: Color(v.color)),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -532,12 +547,13 @@ class _WalletPageState extends State<WalletPage> {
         SizedBox(
           height: 38,
           child: FilledButton(
-            onPressed: ok ? () => _redeem(context, v) : null,
+            onPressed: ok ? () => _confirmRedeem(v) : null,
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.primary,
               disabledBackgroundColor: AppColors.surfaceLow,
               padding: const EdgeInsets.symmetric(horizontal: 14),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              shape:
+                  RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
             child: Text('Tukar',
                 style: ts(12,
@@ -549,7 +565,26 @@ class _WalletPageState extends State<WalletPage> {
     );
   }
 
-  void _redeem(BuildContext context, Voucher v) {
+  Widget _myVoucherTile(RedeemedVoucher mv) {
+    return AppCard(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      padding: const EdgeInsets.all(12),
+      onTap: () => _showCode(mv),
+      child: Row(children: [
+        Icon(iconFor(mv.voucher.icon), color: Color(mv.voucher.color)),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(mv.voucher.title, style: ts(13, w: FontWeight.w600)),
+            Text('Kode: ${mv.code}', style: ts(12, c: AppColors.slate)),
+          ]),
+        ),
+        amberPill('Belum dipakai'),
+      ]),
+    );
+  }
+
+  void _confirmRedeem(Voucher v) {
     showSheet(
       context,
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -558,30 +593,38 @@ class _WalletPageState extends State<WalletPage> {
         Text('${v.brand} • ${v.title}', style: ts(14, w: FontWeight.w600)),
         const SizedBox(height: 6),
         Text(
-            'Poin kamu akan berkurang ${fmtNum(v.cost)} (sisa ${fmtNum(appState.points - v.cost)} Poin).',
+            'Poin kamu akan berkurang ${fmtNum(v.cost)} (sisa ${fmtNum(vm.points - v.cost)} Poin).',
             style: ts(13, c: AppColors.slate, h: 1.4)),
         const SizedBox(height: 16),
-        PrimaryButton('Ya, Tukar Sekarang', onPressed: () {
-          Navigator.pop(context);
-          final mv = appState.redeem(v);
-          _showCode(context, mv);
-        }),
+        PrimaryButton('Ya, Tukar Sekarang', onPressed: () => _doRedeem(v)),
       ]),
     );
   }
 
-  void _showCode(BuildContext context, MyVoucher mv) {
-    showDialog(
+  Future<void> _doRedeem(Voucher v) async {
+    Navigator.pop(context); // tutup sheet konfirmasi
+    try {
+      final mv = await vm.redeem(v);
+      if (!mounted) return;
+      _showCode(mv);
+    } on WalletException catch (e) {
+      if (!mounted) return;
+      toast(context, vm.messageFor(e));
+    }
+  }
+
+  void _showCode(RedeemedVoucher mv) {
+    showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(mv.voucher.icon, size: 40, color: mv.voucher.color),
+          Icon(iconFor(mv.voucher.icon),
+              size: 40, color: Color(mv.voucher.color)),
           const SizedBox(height: 8),
           Text(mv.voucher.title,
-              textAlign: TextAlign.center,
-              style: ts(15, w: FontWeight.w700)),
+              textAlign: TextAlign.center, style: ts(15, w: FontWeight.w700)),
           const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
